@@ -174,7 +174,6 @@ fun BrowserScreen(
         if (isRedirectLockEnabled) {
             isRedirectLockEnabled = false
             lockedDomain = null
-            showMessage("已关闭限制跳转")
         } else {
             val domain = DomainLockHelper.extractRegistrableDomain(currentUrl)
             if (domain.isNullOrBlank()) {
@@ -182,7 +181,6 @@ fun BrowserScreen(
             } else {
                 isRedirectLockEnabled = true
                 lockedDomain = domain
-                showMessage("已锁定域名: $domain")
             }
         }
     }
