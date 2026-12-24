@@ -1,0 +1,536 @@
+package com.privaxi.browser.ui
+
+import android.annotation.SuppressLint
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.privaxi.browser.browser.DomainLockHelper
+import com.privaxi.browser.browser.PrivaWebChromeClient
+import com.privaxi.browser.browser.PrivaWebViewClient
+import com.privaxi.browser.data.Bookmark
+import com.privaxi.browser.data.BookmarkRepository
+import com.privaxi.browser.ui.theme.PrivaDarkBackground
+import com.privaxi.browser.ui.theme.PrivaDarkSurface
+import com.privaxi.browser.ui.theme.PrivaDarkSurfaceVariant
+import com.privaxi.browser.ui.theme.PrivaLockGreen
+import com.privaxi.browser.ui.theme.PrivaPrimary
+import com.privaxi.browser.ui.theme.PrivaStarAmber
+import com.privaxi.browser.ui.theme.PrivaTextPrimary
+import com.privaxi.browser.ui.theme.PrivaTextSecondary
+import kotlinx.coroutines.launch
+
+private const val DEFAULT_HOME_URL = "https://www.google.com"
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun BrowserScreen(
+    onRegisterWebView: (WebView?) -> Unit,
+    onEnterFullscreen: (View, WebChromeClient.CustomViewCallback) -> Unit,
+    onExitFullscreen: () -> Unit
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val bookmarkRepository = remember { BookmarkRepository(context) }
+    var bookmarks by remember { mutableStateOf(bookmarkRepository.getAll()) }
+    var showBookmarksSheet by remember { mutableStateOf(false) }
+
+    var currentUrl by remember { mutableStateOf(DEFAULT_HOME_URL) }
+    var urlInput by remember { mutableStateOf(DEFAULT_HOME_URL) }
+    var isEditingUrl by remember { mutableStateOf(false) }
+    var pageTitle by remember { mutableStateOf("PrivaXI") }
+    var isLoading by remember { mutableStateOf(false) }
+    var loadProgress by remember { mutableIntStateOf(0) }
+    var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+
+    // Redirect lock toggle: default OFF as requested
+    var isRedirectLockEnabled by remember { mutableStateOf(false) }
+    var lockedDomain by remember { mutableStateOf<String?>(null) }
+
+    val latestLockEnabled by rememberUpdatedState(isRedirectLockEnabled)
+    val latestLockedDomain by rememberUpdatedState(lockedDomain)
+
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    fun showMessage(msg: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+
+    fun navigateTo(rawInput: String) {
+        val targetUrl = DomainLockHelper.normalizeUrl(rawInput)
+        currentUrl = targetUrl
+        urlInput = targetUrl
+        if (isRedirectLockEnabled) {
+            lockedDomain = DomainLockHelper.extractRegistrableDomain(targetUrl)
+        }
+        focusManager.clearFocus()
+        isEditingUrl = false
+        webViewRef?.loadUrl(targetUrl)
+    }
+
+    fun toggleRedirectLock() {
+        if (isRedirectLockEnabled) {
+            isRedirectLockEnabled = false
+            lockedDomain = null
+            showMessage("已关闭限制跳转")
+        } else {
+            val domain = DomainLockHelper.extractRegistrableDomain(currentUrl)
+            if (domain.isNullOrBlank()) {
+                showMessage("当前页面没有可锁定的域名")
+            } else {
+                isRedirectLockEnabled = true
+                lockedDomain = domain
+                showMessage("已锁定域名: $domain")
+            }
+        }
+    }
+
+    val isCurrentBookmarked = remember(bookmarks, currentUrl) {
+        bookmarks.any { it.url.equals(currentUrl.trim(), ignoreCase = true) }
+    }
+
+    fun toggleBookmarkCurrent() {
+        if (currentUrl.isBlank() || currentUrl == "about:blank") return
+        if (isCurrentBookmarked) {
+            bookmarks = bookmarkRepository.removeByUrl(currentUrl)
+            showMessage("已取消收藏")
+        } else {
+            bookmarks = bookmarkRepository.add(title = pageTitle, url = currentUrl)
+            showMessage("已收藏当前网址")
+        }
+    }
+
+    val webView = remember {
+        WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                mediaPlaybackRequiresUserGesture = false
+                allowFileAccess = false
+                allowContentAccess = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
+                // Strip "; wv" token so video players treat this as a standard mobile browser
+                userAgentString = userAgentString.replace("; wv", "")
+            }
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+            webViewClient = PrivaWebViewClient(
+                isRedirectLockEnabled = { latestLockEnabled },
+                getLockedDomain = { latestLockedDomain },
+                onUrlChanged = { newUrl ->
+                    currentUrl = newUrl
+                    if (!isEditingUrl) {
+                        urlInput = newUrl
+                    }
+                },
+                onLoadingChanged = { loading -> isLoading = loading },
+                onNavigationStateChanged = { back, forward ->
+                    canGoBack = back
+                    canGoForward = forward
+                },
+                onBlockedRedirect = { target ->
+                    showMessage("已拦截跳转: $target")
+                }
+            )
+
+            webChromeClient = PrivaWebChromeClient(
+                isRedirectLockEnabled = { latestLockEnabled },
+                getLockedDomain = { latestLockedDomain },
+                onProgressChangedCallback = { progress -> loadProgress = progress },
+                onTitleChangedCallback = { title -> pageTitle = title },
+                onBlockedRedirect = { target ->
+                    showMessage("已拦截广告弹窗: $target")
+                },
+                onEnterFullscreen = onEnterFullscreen,
+                onExitFullscreen = onExitFullscreen
+            )
+
+            loadUrl(DEFAULT_HOME_URL)
+        }
+    }
+
+    DisposableEffect(webView) {
+        webViewRef = webView
+        onRegisterWebView(webView)
+        onDispose {
+            onRegisterWebView(null)
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+
+    Scaffold(
+        containerColor = PrivaDarkBackground,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = PrivaDarkSurfaceVariant,
+                    contentColor = PrivaTextPrimary,
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+        },
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PrivaDarkSurface)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Editable URL Bar
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = PrivaDarkSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = urlInput,
+                                onValueChange = { urlInput = it },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = PrivaTextPrimary,
+                                    fontSize = 14.sp
+                                ),
+                                cursorBrush = SolidColor(PrivaPrimary),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onGo = { navigateTo(urlInput) }
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { state ->
+                                        isEditingUrl = state.isFocused
+                                        if (!state.isFocused) {
+                                            urlInput = currentUrl
+                                        }
+                                    },
+                                decorationBox = { innerTextField ->
+                                    if (urlInput.isEmpty()) {
+                                        Text(
+                                            text = "输入网址或搜索内容",
+                                            color = PrivaTextSecondary,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            )
+
+                            if (isEditingUrl && urlInput.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { urlInput = "" },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "清空",
+                                        tint = PrivaTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = {
+                                        if (isLoading) webViewRef?.stopLoading()
+                                        else webViewRef?.reload()
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                        contentDescription = if (isLoading) "停止加载" else "刷新",
+                                        tint = PrivaTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Manual Redirect Lock Toggle Button
+                    val lockBg = if (isRedirectLockEnabled) {
+                        PrivaLockGreen.copy(alpha = 0.2f)
+                    } else {
+                        PrivaDarkSurfaceVariant
+                    }
+                    val lockTint = if (isRedirectLockEnabled) PrivaLockGreen else PrivaTextSecondary
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = lockBg,
+                        modifier = Modifier
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { toggleRedirectLock() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isRedirectLockEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                contentDescription = "限制跳转开关",
+                                tint = lockTint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (isRedirectLockEnabled) "已锁" else "防跳",
+                                color = lockTint,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // Active Lock Status Banner
+                AnimatedVisibility(visible = isRedirectLockEnabled && !lockedDomain.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PrivaLockGreen.copy(alpha = 0.14f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = PrivaLockGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "已锁定 ${lockedDomain.orEmpty()} · 拦截外部跳转与弹窗",
+                            color = PrivaLockGreen,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "解锁",
+                            color = PrivaLockGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { toggleRedirectLock() }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                if (isLoading && loadProgress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { loadProgress / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = PrivaPrimary,
+                        trackColor = Color.Transparent
+                    )
+                } else {
+                    HorizontalDivider(color = PrivaDarkSurfaceVariant, thickness = 0.5.dp)
+                }
+            }
+        },
+        bottomBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PrivaDarkSurface)
+                    .navigationBarsPadding()
+            ) {
+                HorizontalDivider(color = PrivaDarkSurfaceVariant, thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { if (webViewRef?.canGoBack() == true) webViewRef?.goBack() },
+                        enabled = canGoBack
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "后退",
+                            tint = if (canGoBack) PrivaTextPrimary else PrivaTextSecondary.copy(alpha = 0.35f)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { if (webViewRef?.canGoForward() == true) webViewRef?.goForward() },
+                        enabled = canGoForward
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "前进",
+                            tint = if (canGoForward) PrivaTextPrimary else PrivaTextSecondary.copy(alpha = 0.35f)
+                        )
+                    }
+
+                    IconButton(onClick = { toggleBookmarkCurrent() }) {
+                        Icon(
+                            imageVector = if (isCurrentBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = "收藏当前网址",
+                            tint = if (isCurrentBookmarked) PrivaStarAmber else PrivaTextPrimary
+                        )
+                    }
+
+                    IconButton(onClick = { showBookmarksSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = "收藏夹",
+                            tint = PrivaTextPrimary
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            AndroidView(
+                factory = { webView },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
+    if (showBookmarksSheet) {
+        BookmarksSheet(
+            bookmarks = bookmarks,
+            onDismiss = { showBookmarksSheet = false },
+            onSelectBookmark = { bookmark: Bookmark ->
+                showBookmarksSheet = false
+                navigateTo(bookmark.url)
+            },
+            onDeleteBookmark = { bookmark ->
+                bookmarks = bookmarkRepository.removeById(bookmark.id)
+                showMessage("已删除收藏")
+            },
+            onAddManualBookmark = { title, url ->
+                bookmarks = bookmarkRepository.add(title = title, url = url)
+                showMessage("已添加收藏")
+            }
+        )
+    }
+}
