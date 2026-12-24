@@ -3,21 +3,51 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Shield shape -->
+
+    <!-- Inner seamless globe grid lines (#4E6FA3, thickened for small icon clarity) -->
+    <!-- Vertical center meridian -->
     <path
-        android:fillColor="#4F8CFF"
-        android:pathData="M54,24 L76,33 L76,53 C76,68 66.5,80.5 54,85 C41.5,80.5 32,68 32,53 L32,33 Z" />
-    <!-- Inner dark shield cutout -->
+        android:pathData="M54,29.2 L54,78.8"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="1.25" />
+
+    <!-- Equator horizontal line -->
     <path
-        android:fillColor="#12141A"
-        android:pathData="M54,30 L70,36.5 L70,53 C70,64.5 63,74 54,78 C45,74 38,64.5 38,53 L38,36.5 Z" />
-    <!-- Lock / P emblem -->
+        android:pathData="M29.2,54 L78.8,54"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="1.25" />
+
+    <!-- Top latitude line -->
     <path
-        android:fillColor="#82B1FF"
-        android:pathData="M48,46 L60,46 L60,64 L48,64 Z" />
+        android:pathData="M32.4,41.8 L75.6,41.8"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="1.25" />
+
+    <!-- Bottom latitude line -->
     <path
-        android:strokeColor="#82B1FF"
-        android:strokeWidth="3.5"
+        android:pathData="M32.4,66.2 L75.6,66.2"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="1.25" />
+
+    <!-- Seamless inner vertical ellipse -->
+    <path
         android:fillColor="#00000000"
-        android:pathData="M50,46 L50,42 C50,39.5 51.8,38 54,38 C56.2,38 58,39.5 58,42 L58,46" />
+        android:pathData="M54,29.2 A12.2,24.8 0 1,0 54,78.8 A12.2,24.8 0 1,0 54,29.2 Z"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="1.25" />
+
+    <!-- Outer globe ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28.1 A25.9,25.9 0 1,0 54,79.9 A25.9,25.9 0 1,0 54,28.1 Z"
+        android:strokeColor="#4E6FA3"
+        android:strokeWidth="2.4" />
+
+    <!-- Subtle top-left highlight arc (#7896C7) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M29.66,45.14 A25.9,25.9 0 0,1 45.14,29.66"
+        android:strokeColor="#7896C7"
+        android:strokeLineCap="round"
+        android:strokeWidth="0.9" />
 </vector>

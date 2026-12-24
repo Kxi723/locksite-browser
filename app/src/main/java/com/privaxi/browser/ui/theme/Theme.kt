@@ -5,10 +5,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val PrivaDarkBackground = Color(0xFF12141A)
-val PrivaDarkSurface = Color(0xFF1B1F29)
-val PrivaDarkSurfaceVariant = Color(0xFF252A37)
-val PrivaPrimary = Color(0xFF4F8CFF)
+val PrivaDarkBackground = Color(0xFF0E121B)
+val PrivaDarkSurface = Color(0xFF111621)
+val PrivaDarkSurfaceVariant = Color(0xFF1C2333)
+val PrivaPrimary = Color(0xFF4E6FA3)
 val PrivaLockGreen = Color(0xFF22C55E)
 val PrivaStarAmber = Color(0xFFF59E0B)
 val PrivaTextPrimary = Color(0xFFF1F5F9)
