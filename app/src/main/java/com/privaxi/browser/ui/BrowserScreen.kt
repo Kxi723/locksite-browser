@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.privaxi.browser.browser.DomainLockHelper
+import com.privaxi.browser.browser.DownloadHelper
+import com.privaxi.browser.browser.PendingDownload
 import com.privaxi.browser.browser.PrivaWebChromeClient
 import com.privaxi.browser.browser.PrivaWebViewClient
 import com.privaxi.browser.data.Bookmark
@@ -116,6 +119,7 @@ fun BrowserScreen(
     val bookmarkRepository = remember { BookmarkRepository(context) }
     var bookmarks by remember { mutableStateOf(bookmarkRepository.getAll()) }
     var showBookmarksSheet by remember { mutableStateOf(false) }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
 
     var currentUrl by remember { mutableStateOf(DEFAULT_HOME_URL) }
     var showUrlPopup by remember { mutableStateOf(false) }
@@ -250,6 +254,22 @@ fun BrowserScreen(
                 onEnterFullscreen = onEnterFullscreen,
                 onExitFullscreen = onExitFullscreen
             )
+
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+                if (latestLockEnabled &&
+                    !DomainLockHelper.isAllowedByLock(url, latestLockedDomain)
+                ) {
+                    showMessage("已拦截外部下载: ${DomainLockHelper.formatBlockedTarget(url)}")
+                    return@setDownloadListener
+                }
+                pendingDownload = DownloadHelper.createPendingDownload(
+                    url = url,
+                    userAgent = userAgent,
+                    contentDisposition = contentDisposition,
+                    mimeType = mimeType,
+                    contentLength = contentLength
+                )
+            }
 
             loadUrl(DEFAULT_HOME_URL)
         }
@@ -534,6 +554,61 @@ fun BrowserScreen(
             onAddManualBookmark = { title, url ->
                 bookmarks = bookmarkRepository.add(title = title, url = url)
                 showMessage("已添加收藏")
+            }
+        )
+    }
+
+    pendingDownload?.let { download ->
+        AlertDialog(
+            onDismissRequest = { pendingDownload = null },
+            containerColor = PrivaDarkSurface,
+            title = {
+                Text(
+                    text = "确认下载文件",
+                    color = PrivaTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "文件名：${download.fileName}",
+                        color = PrivaTextPrimary,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "大小：${DownloadHelper.formatFileSize(download.contentLength)}",
+                        color = PrivaTextSecondary,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = "来源：${download.url}",
+                        color = PrivaTextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val result = DownloadHelper.enqueueDownload(context, download)
+                        pendingDownload = null
+                        result.onSuccess {
+                            showMessage("已开始下载: ${download.fileName}")
+                        }.onFailure { err ->
+                            showMessage("下载失败: ${err.message ?: "未知错误"}")
+                        }
+                    }
+                ) {
+                    Text("下载", color = PrivaPrimary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDownload = null }) {
+                    Text("取消", color = PrivaTextSecondary)
+                }
             }
         )
     }
