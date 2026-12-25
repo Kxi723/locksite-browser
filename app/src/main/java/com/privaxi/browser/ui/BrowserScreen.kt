@@ -48,6 +48,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -559,6 +560,8 @@ fun BrowserScreen(
     }
 
     pendingDownload?.let { download ->
+        var editableFileName by remember(download) { mutableStateOf(download.fileName) }
+
         AlertDialog(
             onDismissRequest = { pendingDownload = null },
             containerColor = PrivaDarkSurface,
@@ -570,11 +573,13 @@ fun BrowserScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "文件名：${download.fileName}",
-                        color = PrivaTextPrimary,
-                        fontSize = 14.sp
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editableFileName,
+                        onValueChange = { editableFileName = it },
+                        label = { Text("文件名（可修改后缀）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Text(
                         text = "大小：${DownloadHelper.formatFileSize(download.contentLength)}",
@@ -592,11 +597,13 @@ fun BrowserScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = editableFileName.isNotBlank(),
                     onClick = {
-                        val result = DownloadHelper.enqueueDownload(context, download)
+                        val finalName = DownloadHelper.sanitizeFileName(editableFileName)
+                        val result = DownloadHelper.enqueueDownload(context, download, finalName)
                         pendingDownload = null
                         result.onSuccess {
-                            showMessage("已开始下载: ${download.fileName}")
+                            showMessage("已开始下载: $finalName")
                         }.onFailure { err ->
                             showMessage("下载失败: ${err.message ?: "未知错误"}")
                         }
